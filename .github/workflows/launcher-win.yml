@@ -1,6 +1,13 @@
 name: build-launcher-win
 on:
   workflow_dispatch:
+    inputs:
+      env:
+        description: 'target env key group (qa|pro)'
+        required: true
+        default: 'qa'
+        type: choice
+        options: [qa, pro]
 jobs:
   build:
     runs-on: windows-latest
@@ -19,19 +26,28 @@ jobs:
         run: |
           Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/kyle-derrick/java-guard/releases/download/v0.4.3/java-guard-0.4.3.jar' -OutFile java-guard.jar
 
-      - name: Keys from repo secrets
+      - name: Select per-env keys
         shell: pwsh
         env:
-          JG_AES_KEY: ${{ secrets.JG_AES_KEY }}
-          JG_ED25519_PRIV: ${{ secrets.JG_ED25519_PRIV }}
-          JG_ED25519_PUB: ${{ secrets.JG_ED25519_PUB }}
+          ENV_SEL: ${{ inputs.env }}
+          AES_QA: ${{ secrets.JG_AES_KEY_QA }}
+          PRIV_QA: ${{ secrets.JG_ED25519_PRIV_QA }}
+          PUB_QA: ${{ secrets.JG_ED25519_PUB_QA }}
+          AES_PRO: ${{ secrets.JG_AES_KEY_PRO }}
+          PRIV_PRO: ${{ secrets.JG_ED25519_PRIV_PRO }}
+          PUB_PRO: ${{ secrets.JG_ED25519_PUB_PRO }}
         run: |
+          $sfx = $env:ENV_SEL.ToUpper()
+          if ($sfx -ne 'QA' -and $sfx -ne 'PRO') { throw 'env input must be qa|pro' }
+          $aes  = [Environment]::GetEnvironmentVariable("AES_$sfx").Trim()
+          $priv = [Environment]::GetEnvironmentVariable("PRIV_$sfx").Replace("`r`n","`n")
+          $pub  = [Environment]::GetEnvironmentVariable("PUB_$sfx").Replace("`r`n","`n")
           New-Item -Force -ItemType Directory keys | Out-Null
-          $env:JG_AES_KEY.Trim() | Set-Content -NoNewline -Encoding ascii jg-aes.key
-          $env:JG_ED25519_PRIV.Replace("`r`n","`n") | Set-Content -NoNewline -Encoding ascii keys/id_ed25519
-          $env:JG_ED25519_PUB.Replace("`r`n","`n") | Set-Content -NoNewline -Encoding ascii keys/id_ed25519.pub
+          $aes  | Set-Content -NoNewline -Encoding ascii jg-aes.key
+          $priv | Set-Content -NoNewline -Encoding ascii keys/id_ed25519
+          $pub  | Set-Content -NoNewline -Encoding ascii keys/id_ed25519.pub
 
-      - name: Build launcher (pinned-key, -l standalone)
+      - name: Build launcher (pinned per-env key, -l standalone)
         shell: pwsh
         run: |
           $aes = (Get-Content jg-aes.key -Raw).Trim()
@@ -42,5 +58,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jg-launcher-win
+          name: jg-launcher-${{ inputs.env }}
           path: out/bin/jg-launcher.exe
