@@ -40,9 +40,13 @@ jobs:
           $sfx = $env:ENV_SEL.ToUpper()
           if ($sfx -ne 'QA' -and $sfx -ne 'PRO') { throw 'env input must be qa|pro' }
           $aes  = [Environment]::GetEnvironmentVariable("AES_$sfx").Trim()
-          $priv = [Environment]::GetEnvironmentVariable("PRIV_$sfx").Replace("`r`n","`n")
-          $pub  = [Environment]::GetEnvironmentVariable("PUB_$sfx").Replace("`r`n","`n")
+          $priv = [Environment]::GetEnvironmentVariable("PRIV_$sfx")
+          $pub  = [Environment]::GetEnvironmentVariable("PUB_$sfx")
           if (-not $aes -or -not $priv -or -not $pub) { throw "empty key material (aes=$($aes.Length) priv=$($priv.Length) pub=$($pub.Length)) -- check secret names" }
+          # 粘贴折叠修复：字面反斜杠-n 归一为真换行（PEM base64 行不含反斜杠，安全）
+          $priv = $priv.Replace('\n', "`n").Replace('\r', '')
+          $pub  = $pub.Replace('\n', "`n").Replace('\r', '')
+          $aes  = $aes -replace '\s',''
           # 私钥形态诊断（只打行数与首尾标记行，不打键体）
           $pl = ($priv -split "`n") | Where-Object { $_.Trim() -ne '' }
           Write-Host "priv lines: $($pl.Count) first=[$($pl[0].Trim())] last=[$($pl[-1].Trim())]"
@@ -56,10 +60,9 @@ jobs:
       - name: Build launcher (pinned per-env key, -l standalone)
         shell: pwsh
         run: |
-          # JAVA_HOME 从 PATH 上的 java.exe 反推（绕开带换行的 env 变量）
-          $jh = (Split-Path (Split-Path (Get-Command java).Source)).Replace('\','/')
           $aes = ((Get-Content jg-aes.key -Raw).Trim()) -replace '\s',''
           $lf = [char]10
+          # oriJava 省略——工具兜底取当前 JVM 的 java.home（JDK25 runner，Windows JRE 正合 QA 打包）
           $config = (
             'matches:',
             '  - "BOOT-INF/classes/**"',
@@ -67,7 +70,6 @@ jobs:
             'privateKey: keys/id_ed25519',
             'publicKey: keys/id_ed25519.pub',
             'output: out',
-            'oriJava: "' + $jh + '"',
             'zipLevel: 6'
           ) -join $lf
           [System.IO.File]::WriteAllText("$PWD/config.yml", $config, (New-Object System.Text.UTF8Encoding($false)))
