@@ -52,7 +52,8 @@ jobs:
       - name: Build launcher (pinned per-env key, -l standalone)
         shell: pwsh
         run: |
-          $aes = (Get-Content jg-aes.key -Raw).Trim()
+          $jh = ($env:JAVA_HOME -replace '\r?\n','').Trim()
+          $aes = ((Get-Content jg-aes.key -Raw).Trim()) -replace '\s',''
           $lines = @(
             'matches:',
             '  - "BOOT-INF/classes/**"',
@@ -60,11 +61,11 @@ jobs:
             'privateKey: keys/id_ed25519',
             'publicKey: keys/id_ed25519.pub',
             'output: out',
-            'oriJava: ' + $env:JAVA_HOME,
+            'oriJava: ' + $jh,
             'zipLevel: 6'
           )
           $lines | Set-Content config.yml -Encoding ascii
-          Get-Content config.yml | ForEach-Object { if ($_ -match '^key:') { 'key: <masked>' } else { $_ } }
+          ($lines -join ' | ') -replace 'key: .*', 'key: <masked>'
           java -jar java-guard.jar -c config.yml -o out -l
           Get-ChildItem out -Recurse -File | Select-Object FullName, Length
 
