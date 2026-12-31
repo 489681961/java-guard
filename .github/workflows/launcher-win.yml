@@ -45,8 +45,10 @@ jobs:
           if (-not $aes -or -not $priv -or -not $pub) { throw "empty key material (aes=$($aes.Length) priv=$($priv.Length) pub=$($pub.Length)) -- check secret names" }
           Write-Host "key material lengths: aes=$($aes.Length) priv=$($priv.Length) pub=$($pub.Length)"
           New-Item -Force -ItemType Directory keys | Out-Null
-          [System.IO.File]::WriteAllText("$PWD/{{SECRET_u26bkhxw}}", $priv, (New-Object System.Text.UTF8Encoding($false)))
-          [System.IO.File]::WriteAllText("$PWD/{{SECRET_u26bkhxw}}.pub", $pub, (New-Object System.Text.UTF8Encoding($false)))
+          $enc = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText("$PWD/jg-aes.key", $aes, $enc)
+          [System.IO.File]::WriteAllText("$PWD/{{SECRET_u26bkhxw}}", $priv, $enc)
+          [System.IO.File]::WriteAllText("$PWD/{{SECRET_u26bkhxw}}.pub", $pub, $enc)
 
       - name: Build launcher (pinned per-env key, -l standalone)
         shell: pwsh
