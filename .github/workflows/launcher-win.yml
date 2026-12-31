@@ -42,6 +42,8 @@ jobs:
           $aes  = [Environment]::GetEnvironmentVariable("AES_$sfx").Trim()
           $priv = [Environment]::GetEnvironmentVariable("PRIV_$sfx").Replace("`r`n","`n")
           $pub  = [Environment]::GetEnvironmentVariable("PUB_$sfx").Replace("`r`n","`n")
+          if (-not $aes -or -not $priv -or -not $pub) { throw "empty key material (aes=$($aes.Length) priv=$($priv.Length) pub=$($pub.Length)) -- check secret names" }
+          Write-Host "key material lengths: aes=$($aes.Length) priv=$($priv.Length) pub=$($pub.Length)"
           New-Item -Force -ItemType Directory keys | Out-Null
           $aes  | Set-Content -NoNewline -Encoding ascii jg-aes.key
           $priv | Set-Content -NoNewline -Encoding ascii keys/id_ed25519
@@ -51,8 +53,18 @@ jobs:
         shell: pwsh
         run: |
           $aes = (Get-Content jg-aes.key -Raw).Trim()
-          $lines = @('key: ' + $aes, 'privateKey: keys/id_ed25519', 'publicKey: keys/id_ed25519.pub', 'output: out', 'oriJava: ' + $env:JAVA_HOME, 'zipLevel: 6')
+          $lines = @(
+            'matches:',
+            '  - "BOOT-INF/classes/**"',
+            'key: ' + $aes,
+            'privateKey: keys/id_ed25519',
+            'publicKey: keys/id_ed25519.pub',
+            'output: out',
+            'oriJava: ' + $env:JAVA_HOME,
+            'zipLevel: 6'
+          )
           $lines | Set-Content config.yml -Encoding ascii
+          Get-Content config.yml | ForEach-Object { if ($_ -match '^key:') { 'key: <masked>' } else { $_ } }
           java -jar java-guard.jar -c config.yml -o out -l
           Get-ChildItem out -Recurse -File | Select-Object FullName, Length
 
