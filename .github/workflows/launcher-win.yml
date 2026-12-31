@@ -43,6 +43,9 @@ jobs:
           $priv = [Environment]::GetEnvironmentVariable("PRIV_$sfx").Replace("`r`n","`n")
           $pub  = [Environment]::GetEnvironmentVariable("PUB_$sfx").Replace("`r`n","`n")
           if (-not $aes -or -not $priv -or -not $pub) { throw "empty key material (aes=$($aes.Length) priv=$($priv.Length) pub=$($pub.Length)) -- check secret names" }
+          # 私钥形态诊断（只打行数与首尾标记行，不打键体）
+          $pl = ($priv -split "`n") | Where-Object { $_.Trim() -ne '' }
+          Write-Host "priv lines: $($pl.Count) first=[$($pl[0].Trim())] last=[$($pl[-1].Trim())]"
           Write-Host "key material lengths: aes=$($aes.Length) priv=$($priv.Length) pub=$($pub.Length)"
           New-Item -Force -ItemType Directory keys | Out-Null
           $enc = New-Object System.Text.UTF8Encoding($false)
@@ -53,7 +56,8 @@ jobs:
       - name: Build launcher (pinned per-env key, -l standalone)
         shell: pwsh
         run: |
-          $jh = (($env:JAVA_HOME -replace '\r?\n','').Trim()) -replace '\\','/'
+          # JAVA_HOME 从 PATH 上的 java.exe 反推（绕开带换行的 env 变量）
+          $jh = (Split-Path (Split-Path (Get-Command java).Source)).Replace('\','/')
           $aes = ((Get-Content jg-aes.key -Raw).Trim()) -replace '\s',''
           $lf = [char]10
           $config = (
@@ -66,16 +70,14 @@ jobs:
             'oriJava: "' + $jh + '"',
             'zipLevel: 6'
           ) -join $lf
-          # UTF-8 无 BOM + 纯 LF 显式写入（字节级锁定，排除 pwsh Set-Content 的编码/行尾变量）
           [System.IO.File]::WriteAllText("$PWD/config.yml", $config, (New-Object System.Text.UTF8Encoding($false)))
           Write-Host '--- config preview (LF 显形, key 打码) ---'
           ($config -replace 'key: "[^"]*"', 'key: <masked>' -replace $lf, '\n') | Write-Host
           Write-Host '--- end ---'
           java -jar java-guard.jar -c config.yml -o out -l 2>&1 | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) {
-            Write-Host '--- FAILED: file head hex (前 40 字节，不含密钥段) ---'
-            $bytes = [System.IO.File]::ReadAllBytes("$PWD/config.yml")
-            (($bytes[0..39] | ForEach-Object { '{0:X2}' -f $_ }) -join ' ') | Write-Host
+            Write-Host '--- FAILED: 私钥文件实况 ---'
+            Write-Host "exists: $(Test-Path 'keys/id_ed25519') size: $((Get-Item 'keys/id_ed25519' -ErrorAction SilentlyContinue).Length)"
             exit 1
           }
           Get-ChildItem out -Recurse -File | Select-Object FullName, Length
