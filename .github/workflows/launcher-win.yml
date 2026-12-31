@@ -1,0 +1,46 @@
+name: build-launcher-win
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Fetch java-guard tool
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/kyle-derrick/java-guard/releases/download/v0.4.3/java-guard-0.4.3.jar' -OutFile java-guard.jar
+
+      - name: Keys from repo secrets
+        shell: pwsh
+        env:
+          JG_AES_KEY: ${{ secrets.JG_AES_KEY }}
+          JG_ED25519_PRIV: ${{ secrets.JG_ED25519_PRIV }}
+          JG_ED25519_PUB: ${{ secrets.JG_ED25519_PUB }}
+        run: |
+          New-Item -Force -ItemType Directory keys | Out-Null
+          $env:JG_AES_KEY.Trim() | Set-Content -NoNewline -Encoding ascii jg-aes.key
+          $env:JG_ED25519_PRIV.Replace("`r`n","`n") | Set-Content -NoNewline -Encoding ascii keys/id_ed25519
+          $env:JG_ED25519_PUB.Replace("`r`n","`n") | Set-Content -NoNewline -Encoding ascii keys/id_ed25519.pub
+
+      - name: Build launcher (pinned-key, -l standalone)
+        shell: pwsh
+        run: |
+          $aes = (Get-Content jg-aes.key -Raw).Trim()
+          $lines = @('key: ' + $aes, 'privateKey: keys/id_ed25519', 'publicKey: keys/id_ed25519.pub', 'output: out', 'oriJava: ' + $env:JAVA_HOME, 'zipLevel: 6')
+          $lines | Set-Content config.yml -Encoding ascii
+          java -jar java-guard.jar -c config.yml -o out -l
+          Get-ChildItem out -Recurse -File | Select-Object FullName, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jg-launcher-win
+          path: out/bin/jg-launcher.exe
